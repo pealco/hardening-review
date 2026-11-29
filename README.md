@@ -58,7 +58,7 @@ The scanner is deliberately secondary. It helps discover concrete code smells an
 
 ## Install
 
-This repository is a Claude Code plugin and its own marketplace. The skill inside it follows the Agent Skills layout (`skills/hardening-review/SKILL.md`, with `scripts/`, `references/`, and `templates/` beside it), so it also installs as a plain skill in Claude Code, Codex, or any client that reads `SKILL.md`. The examples below pin `v0.4.0`. Install from `main` only when you want unreleased changes.
+This repository is a Claude Code plugin and its own marketplace. The skill inside it follows the Agent Skills layout (`skills/hardening-review/SKILL.md`, with `scripts/`, `references/`, and `templates/` beside it), so it also installs as a plain skill in Claude Code, Codex, or any client that reads `SKILL.md`. The examples below pin `v0.5.0`. Install from `main` only when you want unreleased changes.
 
 ### Claude Code plugin
 
@@ -73,7 +73,7 @@ The repository used to be `pealco/antifragile-software-review`; GitHub redirects
 Or add the marketplace first, pinned to a release, then install:
 
 ```text
-/plugin marketplace add pealco/hardening-review#v0.4.0
+/plugin marketplace add pealco/hardening-review#v0.5.0
 /plugin install hardening-review@pealco
 ```
 
@@ -115,16 +115,16 @@ Without the plugin system, clone the repository into the personal skills directo
 
 ```bash
 mkdir -p ~/.claude/skills
-git clone --branch v0.4.0 https://github.com/pealco/hardening-review.git \
+git clone --branch v0.5.0 https://github.com/pealco/hardening-review.git \
   ~/.claude/skills/hardening-review
 ```
 
-Update it with `git -C ~/.claude/skills/hardening-review pull --ff-only`, switch releases with `git -C ~/.claude/skills/hardening-review checkout v0.4.0` after a `fetch --tags`, and uninstall by deleting the directory. Restart Claude Code after installing so the skill index refreshes.
+Update it with `git -C ~/.claude/skills/hardening-review pull --ff-only`, switch releases with `git -C ~/.claude/skills/hardening-review checkout v0.5.0` after a `fetch --tags`, and uninstall by deleting the directory. Restart Claude Code after installing so the skill index refreshes.
 
 For a project-local install, add the repository as a submodule anywhere in the project and link the skill folder into `.claude/skills`:
 
 ```bash
-git submodule add --branch v0.4.0 https://github.com/pealco/hardening-review.git \
+git submodule add --branch v0.5.0 https://github.com/pealco/hardening-review.git \
   vendor/hardening-review
 mkdir -p .claude/skills
 ln -s ../../vendor/hardening-review/skills/hardening-review \
@@ -140,14 +140,14 @@ Requirements: Codex CLI with local skill support, Git, and Python 3.10 or newer 
 Codex reads `~/.codex/skills/<name>/SKILL.md`, so link the skill folder there:
 
 ```bash
-git clone --branch v0.4.0 https://github.com/pealco/hardening-review.git \
+git clone --branch v0.5.0 https://github.com/pealco/hardening-review.git \
   ~/src/hardening-review
 mkdir -p ~/.codex/skills
 ln -s ~/src/hardening-review/skills/hardening-review \
   ~/.codex/skills/hardening-review
 ```
 
-Restart Codex after installing so the skill registry reloads. Update with `git -C ~/src/hardening-review pull --ff-only`; switch releases with `git -C ~/src/hardening-review checkout v0.4.0` after a `fetch --tags`; uninstall by removing the link and the clone.
+Restart Codex after installing so the skill registry reloads. Update with `git -C ~/src/hardening-review pull --ff-only`; switch releases with `git -C ~/src/hardening-review checkout v0.5.0` after a `fetch --tags`; uninstall by removing the link and the clone.
 
 Invoke it explicitly:
 
@@ -160,7 +160,7 @@ Invoke it explicitly:
 Antigravity, Codex, Cursor, Gemini CLI, and other Agent Skills runtimes discover skills from `~/.agents/skills` (personal) and `.agents/skills` (project-local):
 
 ```bash
-git clone --branch v0.4.0 https://github.com/pealco/hardening-review.git \
+git clone --branch v0.5.0 https://github.com/pealco/hardening-review.git \
   ~/src/hardening-review
 mkdir -p ~/.agents/skills
 ln -s ~/src/hardening-review/skills/hardening-review \

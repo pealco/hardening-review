@@ -6,7 +6,7 @@ license: MIT
 compatibility: Requires Python 3.10+ for the bundled scripts. Needs no network access.
 allowed-tools: Bash(python3 *skills/hardening-review/scripts/fragility_scan.py*) Bash(python3 *skills/hardening-review/scripts/check_review_evidence.py*) Bash(python3 *skills/hardening-review/scripts/check_test_strength.py*)
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Hardening Review
