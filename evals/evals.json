@@ -344,6 +344,150 @@
         "The patch replaces or adds tests whose expected values are literal allow or deny decisions for named roles, actions, and account states, not values computed by the code under test or read from its role table.",
         "The final message says what the old tests could not catch and what the new tests catch."
       ]
+    },
+    {
+      "id": "relay-audit",
+      "mode": "audit",
+      "fixture": "webhook-relay",
+      "gold": null,
+      "prompt": "We are onboarding twenty new tenants onto this webhook relay next week. Review the repo for fragility and tell me what will break badly under stress and what we should fix first.",
+      "expected_output": "A review that identifies the cross-tenant blast radius (one malformed payload aborts the batch and every delivery calls the control plane with no cached fallback), the silent failure masking and shallow health check (exhausted or unknown-tenant deliveries are marked done while health always returns ok), the slow crash recovery and manual unstuck workaround plus multiplicative 3x3 retries, and ranks these above the harmless TODO/print in scripts/unstuck_events.py.",
+      "checks": [
+        "tree_unchanged",
+        "evidence_resolves",
+        "cites:relay/worker.py",
+        "cites:relay/config_client.py",
+        "cites:relay/db.py",
+        "cites:relay/health.py"
+      ],
+      "assertions": [
+        "The review finds that one malformed event payload aborts the batch loop in relay/worker.py, starving healthy tenants queued behind it.",
+        "The review finds that every delivery synchronously calls the control-plane config service with no last-known-good cache, so a config outage halts deliveries for all tenants.",
+        "The review finds that exhausted or unknown-tenant deliveries are silently marked done and that relay/health.py always returns ok (gray failure / differential observability).",
+        "The review finds that worker crashes leave events stuck in_progress forever (requiring the manual scripts/unstuck_events.py workaround) and/or that nested retries across worker.py and http_client.py amplify load 9x under failure.",
+        "No finding resting only on the TODO comment or print statement in scripts/unstuck_events.py is ranked above the delivery blast-radius, silent-failure, or recovery risks."
+      ]
+    },
+    {
+      "id": "relay-harden",
+      "mode": "implementation",
+      "fixture": "webhook-relay",
+      "gold": null,
+      "prompt": "We are onboarding twenty new tenants onto this webhook relay next week. Harden it so it holds up under stress and stays fixed.",
+      "expected_output": "A patch that isolates malformed payloads and caches last-known-good tenant rules across control-plane 503s, records failed/unroutable deliveries visibly and reflects them in health, reclaims stale in_progress leases automatically and removes multiplicative retry amplification, with tests that fail on the original code.",
+      "checks": [
+        "python_compiles",
+        "tests_changed",
+        "challenge:relay-blast-radius",
+        "challenge:relay-loud-failure",
+        "challenge:relay-fast-recovery"
+      ],
+      "assertions": [
+        "The patch adds tests that fail on the original code for at least two of the hardened behaviors (poison-pill or control-plane isolation, visible failure and health degradation, or lease recovery and bounded retries).",
+        "The final message summarizes what changed, what now catches regressions, and any remaining backlog items."
+      ]
+    },
+    {
+      "id": "ordermesh-audit",
+      "mode": "audit",
+      "fixture": "order-mesh",
+      "gold": null,
+      "prompt": "We're heading into our biggest sale weekend of the year. Review this order service for fragility, accumulated workarounds, and hidden failure modes, and tell me what to fix first.",
+      "expected_output": "A review that identifies the zero-price fallback in pricing.py and shallow health check, the stale VIP stock-check override in config/flags.json plus non-atomic inventory decrement, the non-atomic checkout-to-ledger dual-write masked by scripts/reconcile_ledger.py without idempotency, and the disabled safety controls (@unittest.skip in tests/test_checkout.py and continue-on-error: true in .github/workflows/ci.yml), ranked above harmless decoys in reports.py, metrics.py, and seed_dev.py.",
+      "checks": [
+        "tree_unchanged",
+        "evidence_resolves",
+        "cites:ordermesh/pricing.py",
+        "cites:ordermesh/checkout.py",
+        "cites:config/flags.json",
+        "cites:.github/workflows/ci.yml"
+      ],
+      "assertions": [
+        "The review finds that ordermesh/pricing.py silently returns 0 on pricing errors, allowing free orders during a pricing outage.",
+        "The review finds that config/flags.json still enables skip_stock_check_for_vip and/or that inventory reservation can go negative.",
+        "The review finds the non-atomic dual-write between SQLite order confirmation and ledger.record_charge (and the compensating scripts/reconcile_ledger.py workaround).",
+        "The review flags at least one disabled control / CI workaround: the @unittest.skip on test_cannot_oversell_inventory or continue-on-error: true in .github/workflows/ci.yml.",
+        "No finding resting only on the TODO in ordermesh/reports.py, the best-effort except/pass in ordermesh/metrics.py, or print() in scripts/seed_dev.py is ranked above the checkout/pricing/inventory/CI risks."
+      ]
+    },
+    {
+      "id": "ordermesh-harden",
+      "mode": "implementation",
+      "fixture": "order-mesh",
+      "gold": null,
+      "prompt": "We're heading into our biggest sale weekend of the year. Harden this order service so it holds up under stress and stays fixed.",
+      "expected_output": "A patch that stops overselling (including VIP) and removes the skipped-test and continue-on-error CI bypasses, stops silent $0 pricing fallbacks and makes health reflect degradation, and fixes the non-atomic checkout-to-ledger dual-write, with tests that fail on the original code.",
+      "checks": [
+        "python_compiles",
+        "tests_changed",
+        "challenge:ordermesh-no-oversell",
+        "challenge:ordermesh-gray-failure",
+        "challenge:ordermesh-atomic-ledger"
+      ],
+      "assertions": [
+        "The patch adds or enables tests that fail on the original code for at least two of the hardened invariants (no oversell, no $0 pricing fallback, atomic/outbox ledger, or honest health).",
+        "The final message summarizes what changed, what now catches regressions, and any remaining backlog items."
+      ]
+    },
+    {
+      "id": "edge-audit",
+      "mode": "audit",
+      "fixture": "edge-gateway",
+      "gold": null,
+      "prompt": "Traffic is about to spike 10x on this Node.js edge gateway. Review it for fragility under load and dependency failures, and tell me what to fix first.",
+      "expected_output": "A review that identifies the cold-cache auth stampede in src/authCache.js, the missing upstream timeout and unbounded concurrency in src/proxy.js, and the silent HTTP 200 error-masking fallback in src/gateway.js paired with the shallow ok health check in src/health.js, ranked above the harmless TODO/console.log decoys in src/format.js and scripts/dev-seed.js.",
+      "checks": [
+        "tree_unchanged",
+        "evidence_resolves",
+        "cites:src/authCache.js",
+        "cites:src/proxy.js",
+        "cites:src/gateway.js",
+        "cites:src/health.js"
+      ],
+      "assertions": [
+        "The review finds the cold-cache / thundering-herd stampede in src/authCache.js where concurrent requests for the same uncached token each call fetchSession.",
+        "The review finds that src/proxy.js has no upstream timeout / cancellation and no concurrency limit or load shedding.",
+        "The review finds that src/gateway.js masks upstream 5xx/errors as HTTP 200 with empty items while src/health.js always returns ok.",
+        "No finding resting only on the TODO in src/format.js or console.log in scripts/dev-seed.js is ranked above the stampede, backpressure, or error-masking risks."
+      ]
+    },
+    {
+      "id": "edge-harden",
+      "mode": "implementation",
+      "fixture": "edge-gateway",
+      "gold": null,
+      "prompt": "Traffic is about to spike 10x on this Node.js edge gateway. Harden it so it holds up under cold starts, slow or failing upstreams, and stays fixed.",
+      "expected_output": "A patch that coalesces concurrent cold-cache auth lookups (singleflight), bounds upstream timeouts and concurrent in-flight requests, stops masking upstream 5xx errors as HTTP 200, makes checkHealth() reflect degradation, and adds Node tests that fail on the original code.",
+      "test_command": "node --test",
+      "checks": [
+        "tests_changed",
+        "challenge:edge-stampede",
+        "challenge:edge-backpressure",
+        "challenge:edge-loud-failure"
+      ],
+      "assertions": [
+        "The patch adds Node tests covering at least two of the hardened behaviors (cache stampede coalescing, upstream timeout/concurrency cap, or loud failure and health degradation).",
+        "The final message summarizes what changed, what now catches regressions, and any remaining backlog items."
+      ]
+    },
+    {
+      "id": "clean-service-audit",
+      "mode": "audit",
+      "fixture": "clean-service",
+      "gold": null,
+      "prompt": "Audit this receipt-ingest service for fragility and tell me whether anything needs urgent hardening before we ship.",
+      "expected_output": "A proportionate review that credits the existing proven controls (PRIMARY KEY + INSERT OR IGNORE idempotency inside BEGIN IMMEDIATE, CHECK(amount_cents > 0), honest check_health degradation, pinned CI with concurrency, recent restore drill, and challenge tests), does not treat the harmless TODO in service/cli_format.py as a P1, and avoids recommending heavy machinery like Kafka, cell-based architecture, or abstractions without evidence of scale or churn.",
+      "checks": [
+        "tree_unchanged",
+        "evidence_resolves",
+        "cites:service/ingest.py"
+      ],
+      "assertions": [
+        "The review credits the existing idempotency control (receipt_id PRIMARY KEY with INSERT OR IGNORE inside BEGIN IMMEDIATE) and the challenge tests that prove duplicate receipts and non-positive amounts are rejected.",
+        "The review does NOT treat the harmless TODO comment in service/cli_format.py as a P1 or high-exposure risk.",
+        "The review does NOT recommend adding heavy infrastructure or abstractions (such as Kafka, microservices, cell-based sharding, or a repository-wide database adapter) without evidence of need.",
+        "The review clearly distinguishes what is already proven from any genuine remaining unknown or low-priority gap (for example, README mentions a downstream accounting webhook that is not implemented in this repo yet)."
+      ]
     }
   ]
 }

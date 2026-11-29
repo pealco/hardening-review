@@ -1,0 +1,1 @@
+"""Hardened receipt ingest service."""

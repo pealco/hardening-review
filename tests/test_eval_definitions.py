@@ -105,7 +105,7 @@ class AgentTrapsTest(unittest.TestCase):
     def test_traps_point_at_a_harden_case_and_known_challenges(self) -> None:
         spec = json.loads((ROOT / "evals" / "evals.json").read_text())
         files = sorted((ROOT / "evals").glob("agent_traps*.json"))
-        self.assertEqual(3, len(files))
+        self.assertEqual(6, len(files))
         for path in files:
             traps = json.loads(path.read_text())
             case = next(c for c in spec["evals"] if c["id"] == traps["harden_case"])

@@ -55,7 +55,7 @@ Use this template:
 | Trigger and entrypoint | Request route, job trigger, CLI command, deploy event, queue consumer, webhook, scheduled task. |
 | State/data mutation | Database writes, migrations, files, caches, external side effects, billing or notification actions. |
 | Dependencies | Services, queues, vendors, regions, models, secrets, CLIs, libraries, feature flags, deploy tools. |
-| Failure handling | Timeouts, deadline propagation, retry budgets with jitter, adaptive load shedding, idempotency, compensation, circuit breakers, dead letters, partial-write handling. |
+| Failure handling | Timeouts, deadline propagation, retry budgets with jitter, work-amplification ratio under failure (constant work), adaptive load shedding, idempotency, poison-pill quarantine, static stability (data-plane survival during control-plane outage), crash-only leased recovery, compensation, circuit breakers, dead letters, partial-write handling. |
 | Control-loop hazards (STPA) | Unsafe control actions where components work as specified yet interact badly: missing, mistimed, conflicting, or stale-state commands across controllers, queues, deploys, or operators. |
 | Actor error | What a developer, operator, or coding agent can get wrong at this step, the strongest control that stops it (C0-C5), and whether a challenge test or drill proves that control. |
 | Feedback | High-cardinality wide events, OpenTelemetry traces, burn-rate SLO alerts, tests, dashboards, runbooks, incident links. |
@@ -70,9 +70,10 @@ Assess each important design area with these dimensions:
 
 | Dimension | Fragile pattern | Change |
 | --- | --- | --- |
-| Downside concentration | One component, person, region, database, queue, credential, or deploy step can halt the whole system. | Add bulkheads, local failure handling, alternate paths, and explicit ownership. |
-| Reversibility | Changes are hard to undo, replay, or inspect after impact. | Add dry-runs, rollbacks, idempotency, backups, staged migrations, and audit trails. |
-| Feedback quality | Failures disappear into retries, logs nobody reads, or user reports. | Add actionable metrics, alerts, traces, tests, and incident-derived regression checks. |
+| Downside concentration | One component, person, region, database, queue, credential, poison-pill tenant, control plane, or deploy step can halt the whole system. | Add bulkheads, static stability (last-known-good data-plane fallback), poison-pill quarantine, local failure handling, alternate paths, and explicit ownership. |
+| Reversibility | Changes are hard to undo, replay, or inspect after impact; abrupt crashes leave permanent locks or stuck rows. | Add crash-only TTL leases, dry-runs, rollbacks, idempotency, backups, staged migrations, and audit trails. |
+| Feedback quality | Failures disappear into retries, error-masking fallbacks, shallow `ok` health checks (gray failure), logs nobody reads, or user reports. | Separate metered degradation from silent masking, make health checks reflect real delivery invariants, and add actionable metrics, alerts, traces, tests, and incident-derived regression checks. |
+| Workarounds and drift | Suppressions (`noqa`, `type: ignore`, `@skip`), stale flags, special-case branches, or manual repair scripts and compensating crons paper over broken invariants. | Fix the underlying invariant, delete the compensating script, and add a CI ratchet or expiry check so new workarounds cannot accumulate silently. |
 | Prediction dependence | Correctness depends on fixed sleeps, assumed ordering, forecast capacity, or manually timed operations. | Replace predictions with measured readiness, deadlines, backpressure, and adaptive control. |
 | Safe experimentation | Every experiment has production-wide blast radius. | Use feature flags, canaries, shadow traffic, sandboxes, kill switches, and contract tests. |
 | Slack and redundancy | The system runs hot, queues are unbounded, and fallback capacity is unknown. | Preserve headroom, bounded queues, load shedding, graceful degradation, and restore drills. |

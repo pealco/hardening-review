@@ -46,7 +46,9 @@ Avoid treating more redundancy as a gain by itself. Redundancy without feedback 
 
 ## Practical Analogues
 
-- AWS Cell-Based Architecture, Shuffle Sharding, and Well-Architected chaos engineering guidance: cap blast radius mathematically ($1/N$ cells and randomized overlapping shards), run controlled fault experiments, preserve rollback mechanisms, and turn successful experiments into regression checks.
+- AWS Cell-Based Architecture, Shuffle Sharding, Static Stability, Constant Work, and Well-Architected chaos engineering guidance: cap blast radius mathematically ($1/N$ cells and randomized overlapping shards), keep the data plane serving on last-known-good state when the control plane fails, avoid work amplification under failure, run controlled fault experiments, and turn successful experiments into regression checks.
+- Gray Failure & Differential Observability (Huang et al., HotOS 2017) and Crash-Only Software (Candea & Fox, HotOS 2003): distinguish intentional, metered graceful degradation from silent error masking and shallow health checks that report `ok` while users fail; make normal startup identical to crash recovery with TTL-leased resources so recovery is exercised on every run.
+- Normal Accidents (Perrow) and Normalization of Deviance (Vaughan, Dekker): interactive complexity paired with tight coupling turns safety layers into new failure loops; accumulated workarounds (suppressions, skips, manual fixup scripts, compensating crons) are sensors showing where the architecture drifted from reality.
 - Deterministic Simulation Testing (FoundationDB, TigerBeetle, Antithesis, Rust `turmoil` and `madsim`): replace clocks, network, and randomness with seeded virtual equivalents so months of fault injection and invariant checks run reproducibly in minutes of CI time.
 - Google SRE error budgets and STPA/CAST reviews: a shared, measurable budget for unreliability paired with control-loop hazard analysis across interacting components.
 - OWASP Top 10 for Agentic Applications (ASI01-ASI10) and closed-loop trajectory evals: wrap stochastic model calls in deterministic guardrails and turn production failures into regression evals.

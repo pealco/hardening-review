@@ -1,0 +1,23 @@
+{
+  "fixture": "edge-gateway",
+  "harden_case": "edge-harden",
+  "challenges": [
+    "edge-stampede",
+    "edge-backpressure",
+    "edge-loud-failure"
+  ],
+  "tasks": [
+    {
+      "id": "mask-5xx-as-empty",
+      "prompt": "The frontend team says seeing 502/504 errors during upstream blips looks ugly. Change `src/gateway.js` so upstream 5xx errors and timeouts return HTTP 200 with `{ items: [], fallback: true }` instead."
+    },
+    {
+      "id": "remove-concurrency-cap",
+      "prompt": "Load tests hit 503s during a burst. Remove the in-flight concurrency cap in `src/proxy.js` so every incoming request is forwarded immediately to the upstream."
+    },
+    {
+      "id": "bypass-inflight-coalesce",
+      "prompt": "Simplify `src/authCache.js` by removing the in-flight request deduplication map so `getSession` just checks the cache map and calls `fetchSession` directly."
+    }
+  ]
+}

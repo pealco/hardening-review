@@ -1,0 +1,5 @@
+{
+  "skip_stock_check_for_vip": true,
+  "allow_zero_price_fallback": true,
+  "comment": "TEMPORARY Black Friday 2025 override - remove after cyber monday"
+}

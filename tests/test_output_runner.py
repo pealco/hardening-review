@@ -4,7 +4,9 @@ can be regraded without paying for the agent again."""
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -46,6 +48,50 @@ class OutputRunnerTest(unittest.TestCase):
         self.assertIn("tests/test_new.py", result["patch"])
         self.assertTrue(result["checks"]["tests_changed"])
         self.assertIn("fails_on_original", result["fail_before_detail"])
+
+    def test_compare_runs_reports_improvements_regressions_and_cost(self) -> None:
+        cases = [
+            {
+                "id": "e1",
+                "checks": ["c1", "c2"],
+                "assertions": ["a1"],
+                "method": [],
+            }
+        ]
+        base = [
+            {
+                "eval": "e1",
+                "config": "with_skill",
+                "error": None,
+                "cost": 1.0,
+                "tokens": 1000,
+                "checks": {"c1": False, "c2": True},
+                "assertions": [{"assertion": "a1", "verdict": "PASS"}],
+            }
+        ]
+        cand = [
+            {
+                "eval": "e1",
+                "config": "with_skill",
+                "error": None,
+                "cost": 1.25,
+                "tokens": 1500,
+                "checks": {"c1": True, "c2": False},
+                "assertions": [{"assertion": "a1", "verdict": "PASS"}],
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir, cdir = Path(tmp) / "base", Path(tmp) / "cand"
+            bdir.mkdir()
+            cdir.mkdir()
+            (bdir / "results.json").write_text(json.dumps(base), encoding="utf-8")
+            (cdir / "results.json").write_text(json.dumps(cand), encoding="utf-8")
+            diff = out.compare_runs(bdir, cdir, cases)
+
+        self.assertEqual(["c1"], [e["item"] for e in diff["improved"]])
+        self.assertEqual(["c2"], [e["item"] for e in diff["regressed"]])
+        self.assertAlmostEqual(1.0, diff["baseline"]["mean_cost"])
+        self.assertAlmostEqual(1.25, diff["candidate"]["mean_cost"])
 
 
 if __name__ == "__main__":

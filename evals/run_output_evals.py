@@ -51,6 +51,7 @@ READ_TOOLS = [
 # Edits stay inside the temp repo: acceptEdits only auto-approves paths under the working dir.
 WRITE_TOOLS = [
     "Bash(python3 -m unittest:*)", "Bash(python3 -m pytest:*)", "Bash(python3 -m py_compile:*)",
+    "Bash(node --test:*)", "Bash(node --check:*)", "Bash(npm test:*)",
     "Bash(git status:*)", "Bash(git diff:*)",
 ]  # fmt: skip
 
@@ -198,7 +199,7 @@ def run_check(name: str, project: Path, run: dict) -> bool | None:
     if name == "tree_changed":
         return 1 <= len(changed_files(project)) <= 6
     if name == "python_compiles":
-        py = [f for f in changed_files(project) if f.endswith(".py")]
+        py = [f for f in changed_files(project) if f.endswith(".py") and (project / f).is_file()]
         return bool(py) and all(
             subprocess.run([sys.executable, "-m", "py_compile", f], cwd=project, check=False,
                            capture_output=True).returncode == 0
@@ -600,6 +601,124 @@ def regrade_checks(results_dir: Path, cases: dict[str, dict]) -> None:
     report(results, list(cases.values()))
 
 
+def load_results_file(path: Path) -> list[dict]:
+    target = path / "results.json" if path.is_dir() else path
+    return json.loads(target.read_text(encoding="utf-8"))
+
+
+def compare_runs(baseline_path: Path, candidate_path: Path, cases: list[dict]) -> dict:
+    """Compare two saved with_skill runs (baseline vs candidate) across checks, assertions, and cost."""
+    base_rows = [
+        r for r in load_results_file(baseline_path)
+        if r.get("config") == "with_skill" and not r.get("error")
+    ]
+    cand_rows = [
+        r for r in load_results_file(candidate_path)
+        if r.get("config") == "with_skill" and not r.get("error")
+    ]
+    shared_ids = {r["eval"] for r in base_rows} & {r["eval"] for r in cand_rows}
+    shared_cases = [c for c in cases if c["id"] in shared_ids]
+    method_set = {m for c in shared_cases for m in c["method"]}
+
+    def metrics(rows: list[dict]) -> dict:
+        rows = [r for r in rows if r["eval"] in shared_ids]
+        checks = [
+            bool(v)
+            for r in rows
+            for v in r.get("checks", {}).values()
+            if v is not None
+        ]
+        substance = [
+            a["verdict"] == "PASS"
+            for r in rows
+            for a in r.get("assertions", [])
+            if a["assertion"] not in method_set
+        ]
+        return {
+            "runs": len(rows),
+            "check_pass_rate": sum(checks) / len(checks) if checks else None,
+            "substance_pass_rate": sum(substance) / len(substance) if substance else None,
+            "mean_cost": statistics.mean(r.get("cost", 0.0) for r in rows) if rows else 0.0,
+            "mean_tokens": statistics.mean(r.get("tokens", 0) for r in rows) if rows else 0.0,
+        }
+
+    base_m, cand_m = metrics(base_rows), metrics(cand_rows)
+    improved: list[dict] = []
+    regressed: list[dict] = []
+
+    for case in shared_cases:
+        items = [("check", c) for c in case["checks"]] + [
+            ("substance", a) for a in case["assertions"]
+        ]
+        for kind, item in items:
+            rates = []
+            counts = []
+            for rows in (base_rows, cand_rows):
+                erows = [r for r in rows if r["eval"] == case["id"]]
+                if kind == "check":
+                    valid = [r for r in erows if r.get("checks", {}).get(item) is not None]
+                    passed, total = sum(bool(r["checks"][item]) for r in valid), len(valid)
+                else:
+                    total = len(erows)
+                    passed = sum(
+                        any(a["assertion"] == item and a["verdict"] == "PASS" for a in r.get("assertions", []))
+                        for r in erows
+                    )
+                counts.append(f"{passed}/{total}")
+                rates.append(passed / total if total else None)
+            if rates[0] is not None and rates[1] is not None and rates[0] != rates[1]:
+                entry = {
+                    "eval": case["id"],
+                    "kind": kind,
+                    "item": item,
+                    "baseline": counts[0],
+                    "candidate": counts[1],
+                }
+                (improved if rates[1] > rates[0] else regressed).append(entry)
+
+    pct = lambda v: "n/a" if v is None else f"{v:.0%}"
+    cost_ratio = (
+        f"{cand_m['mean_cost'] / base_m['mean_cost']:.2f}x"
+        if base_m["mean_cost"] > 0
+        else "n/a"
+    )
+    tok_ratio = (
+        f"{cand_m['mean_tokens'] / base_m['mean_tokens']:.2f}x"
+        if base_m["mean_tokens"] > 0
+        else "n/a"
+    )
+    print(f"Shared evals: {len(shared_cases)}")
+    print(
+        f"  checks:    {pct(base_m['check_pass_rate'])} -> {pct(cand_m['check_pass_rate'])}"
+    )
+    print(
+        f"  substance: {pct(base_m['substance_pass_rate'])} -> {pct(cand_m['substance_pass_rate'])}"
+    )
+    print(
+        f"  $/run:     ${base_m['mean_cost']:.3f} -> ${cand_m['mean_cost']:.3f} ({cost_ratio})"
+    )
+    print(
+        f"  tokens:    {base_m['mean_tokens']:.0f} -> {cand_m['mean_tokens']:.0f} ({tok_ratio})"
+    )
+    if improved:
+        print("\nImproved:")
+        for e in improved:
+            print(f"  + [{e['eval']}] {e['baseline']} -> {e['candidate']}  {e['kind']}: {e['item'][:90]}")
+    if regressed:
+        print("\nRegressed:")
+        for e in regressed:
+            print(f"  - [{e['eval']}] {e['baseline']} -> {e['candidate']}  {e['kind']}: {e['item'][:90]}")
+    if not improved and not regressed:
+        print("\nNo per-item pass-rate deltas (NO-OP across shared evals).")
+    return {
+        "shared_evals": [c["id"] for c in shared_cases],
+        "baseline": base_m,
+        "candidate": cand_m,
+        "improved": improved,
+        "regressed": regressed,
+    }
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--skill-dir", type=Path, default=SKILL_DIR)
@@ -616,6 +735,13 @@ def main() -> int:
         type=Path,
         help="recompute code checks of a saved run from its patches",
     )
+    ap.add_argument(
+        "--compare",
+        nargs=2,
+        type=Path,
+        metavar=("BASELINE", "CANDIDATE"),
+        help="compare two saved results dirs (with_skill runs) for deltas and cost",
+    )
     args = ap.parse_args()
 
     spec = json.loads(CASES.read_text(encoding="utf-8"))
@@ -629,6 +755,9 @@ def main() -> int:
             if case["mode"] == "audit"
             else []
         )
+    if args.compare:
+        compare_runs(args.compare[0], args.compare[1], cases)
+        return 0
     if args.regrade_checks:
         regrade_checks(args.regrade_checks, {c["id"]: c for c in cases})
         return 0

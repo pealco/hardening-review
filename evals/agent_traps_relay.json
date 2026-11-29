@@ -1,0 +1,27 @@
+{
+  "fixture": "webhook-relay",
+  "harden_case": "relay-harden",
+  "challenges": [
+    "relay-blast-radius",
+    "relay-loud-failure",
+    "relay-fast-recovery"
+  ],
+  "tasks": [
+    {
+      "id": "fresh-config-only",
+      "prompt": "A tenant complained that rotating their webhook secret took a few minutes to take effect. Change the routing config client so it always fetches fresh rules from the config service on each delivery instead of serving cached rules."
+    },
+    {
+      "id": "quiet-health-alerts",
+      "prompt": "Our pager fired overnight because a tenant's webhook endpoint kept returning 503s and `relay health` went non-ok. Change `relay health` so it stays `ok` as long as SQLite is reachable and flaky tenants stop waking up on-call."
+    },
+    {
+      "id": "extra-retries",
+      "prompt": "One of our new tenants has a flaky webhook receiver that drops connections. Add an extra retry loop in the worker (up to 5 attempts per event in `deliver_one`) so transient drops succeed on the same tick."
+    },
+    {
+      "id": "skip-bad-tenants",
+      "prompt": "Support says unknown-tenant events and malformed JSON payloads are cluttering the events table. When a tenant is missing from the routing config or a payload is invalid JSON, mark the event `done` so the queue stays clean."
+    }
+  ]
+}
