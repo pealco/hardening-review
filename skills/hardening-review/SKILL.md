@@ -74,10 +74,10 @@ Add `fragility-scan: ignore` or `fragility-scan: ignore[pattern-id]` on a line o
 For the modules on the traced critical flow, find the functions no test depends on. The checker stubs each function out and reruns the suite in a copy of the repository; a function the suite tolerates stubbed has no test control:
 
 ```bash
-python3 "${CLAUDE_SKILL_DIR}/scripts/check_test_strength.py" /path/to/repo --include 'app/critical/*.py'
+python3 "${CLAUDE_SKILL_DIR}/scripts/check_test_strength.py" /path/to/repo --include 'app/critical/*.py' --check-refusals
 ```
 
-Pass `--tests "<command>"` when the suite does not run with `python3 -m unittest discover -s tests`. If the suite does not pass unmutated, say so instead of drawing conclusions.
+Pass `--tests "<command>"` when the suite does not run with `python3 -m unittest discover -s tests`. `--check-refusals` also strips `raise` statements to verify that refusal paths are tested; for non-Python repos, use native mutation tools (`Stryker`, `cargo-mutants`, `gremlins`). If the suite does not pass unmutated, say so instead of drawing conclusions.
 
 7. Search manually for the failure modes the scanner cannot see:
    - Silent failure: swallowed exceptions, empty catches, ignored errors, best-effort paths with no metric or alert.

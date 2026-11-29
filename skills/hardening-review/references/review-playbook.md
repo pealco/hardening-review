@@ -144,12 +144,12 @@ Audit every control the review relies on:
 
 Rules for code that coding agents change and operate:
 
-1. Put controls outside the agent's write scope: protected paths, server-side required checks, agent settings the agent cannot edit.
-2. Constrain effects and states, not command strings. Agents route around a blocked command.
+1. Put controls outside the agent's write scope: protected paths, server-side required checks, OS-level sandboxes (ephemeral microVMs, Seatbelt, Bubblewrap, Landlock) with restricted filesystem and network egress, and agent settings the agent cannot edit.
+2. Constrain effects and states, not command strings. Enforce invariants across all paths with structural linters (`ast-grep`, Semgrep, `dependency-cruiser`, ArchUnit) and deterministic `PreToolUse` / `PostToolUse` hooks that block edits to tests or linter configs, inject `--dry-run`, or reject unsafe tool arguments with exit-code-2 stop messages.
 3. Put the fix in the stop message. Agents read and act on every message.
 4. Give a sanctioned exit, a way to stop and flag the task, so the agent does not work around the control.
 5. Require evidence, not claims: block completion until the check runs and passes.
-6. Show the mode in every tool result: production or development, dry run or live.
+6. Show the mode in every tool result: production or development, dry run or live, and scope MCP/tool permissions to the least capability needed.
 7. Keep one source of truth and check docs in CI. Agents follow stale docs exactly.
 8. Keep examples clean. Agents copy existing patterns.
 9. Credit an instruction (`AGENTS.md`, prompt) only for a model where its effect was measured.
@@ -193,7 +193,9 @@ How to write one that counts:
 7. Turn every incident into a test that reproduces it; most production failures can be reproduced in a unit test.
 8. Prove it: see the test fail on the broken code before trusting it.
 
-In review: run `check_test_strength.py` on the modules of the traced critical flow and treat every unprotected function as T0 for that flow; use the scanner's `test-*` findings as leads to T1 and T2 tests; read the tests that guard the irreversible step and rate them. A flow whose only protection is a T1 or T2 suite has no test control, whatever the suite's size.
+In review: run `check_test_strength.py --check-refusals` on the modules of the traced critical flow and treat every unprotected function or untested refusal as T0 for that flow (for non-Python repos, hand off to `Stryker`, `cargo-mutants`, or `gremlins`); use the scanner's `test-*` findings as leads to T1 and T2 tests; read the tests that guard the irreversible step and rate them. A flow whose only protection is a T1 or T2 suite has no test control, whatever the suite's size.
+
+When hardening a test suite for a high-risk invariant, use targeted mutation-guided hardening (Meta ACH, FSE 2025): instead of chasing line coverage or exhaustive random mutants, write 2 to 3 targeted faults that violate the exact invariant or compliance boundary you care about, confirm the current suite misses them, and write literal-valued tests that kill those exact faults.
 
 When an agent wrote the tests: expect the expected values to have been copied from a run of the code. Ask for the source of each expected value, require the fail-before/pass-after proof for every test that accompanies a fix, and look for tests that assert against mocks of the unit under test. Keeping only the tests that pass converts bug-revealing tests into bug-validating ones.
 
@@ -265,7 +267,7 @@ Treat CLIs as operational machinery. Look for dry-run modes, confirmation bounda
 
 ### Code That People And Coding Agents Change
 
-Treat everyone who edits or operates the code as an actor who will make mistakes: developers, on-call engineers, and coding agents. A coding agent trusts names, docs, comments, and tests literally, and it relies on fast local checks to know whether an edit is correct. Look for one name per concept, docs that match the code, invariants enforced by types, schema, or CI instead of prose, a fast deterministic test command, tests that fail when the named behavior breaks, safe defaults for scripts and environments, explicit targets for dangerous commands, markers on generated files, and written repo rules (for example `AGENTS.md`). Prefer a check that fails on the wrong edit over a comment that asks the reader not to make it.
+Treat everyone who edits or operates the code as an actor who will make mistakes: developers, on-call engineers, and coding agents. A coding agent trusts names, docs, comments, and tests literally, and it relies on fast local checks to know whether an edit is correct. Look for one name per concept, docs that match the code, invariants enforced by types, schema, structural linters (`ast-grep`, Semgrep, `dependency-cruiser`, ArchUnit), or deterministic `PreToolUse` hooks instead of prose, OS-level sandboxing and capability-scoped MCP/tool permissions, a fast deterministic test command, tests that fail when the named behavior breaks, safe defaults for scripts and environments, explicit targets for dangerous commands, markers on generated files, and written repo rules (for example `AGENTS.md`). Prefer a check that fails on the wrong edit over a comment that asks the reader not to make it.
 
 ### Infrastructure And IaC
 

@@ -91,6 +91,65 @@ class TestStrengthTest(unittest.TestCase):
         self.assertEqual(2, done.returncode)
         self.assertIn("does not pass unmutated", done.stderr)
 
+    def test_check_refusals_flags_untested_raise_and_passes_when_tested(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            (root / "app").mkdir(parents=True)
+            (root / "tests").mkdir()
+            (root / "app" / "__init__.py").write_text("", encoding="utf-8")
+            (root / "app" / "guard.py").write_text(
+                "def charge(amount):\n"
+                "    if amount <= 0:\n"
+                "        raise ValueError('must be positive')\n"
+                "    return amount * 2\n",
+                encoding="utf-8",
+            )
+            (root / "tests" / "__init__.py").write_text("", encoding="utf-8")
+            (root / "tests" / "test_guard.py").write_text(
+                "import unittest\n"
+                "from app.guard import charge\n"
+                "class GuardTest(unittest.TestCase):\n"
+                "    def test_positive(self):\n"
+                "        self.assertEqual(10, charge(5))\n",
+                encoding="utf-8",
+            )
+            missing = run(root, "--check-refusals")
+            self.assertEqual(1, missing.returncode, missing.stderr)
+            report = json.loads(missing.stdout)
+            self.assertEqual([], report["unprotected"])
+            self.assertEqual(
+                ["app/guard.py"], [r["file"] for r in report["unprotected_refusals"]]
+            )
+
+            (root / "tests" / "test_guard.py").write_text(
+                "import unittest\n"
+                "from app.guard import charge\n"
+                "class GuardTest(unittest.TestCase):\n"
+                "    def test_positive(self):\n"
+                "        self.assertEqual(10, charge(5))\n"
+                "    def test_non_positive_refused(self):\n"
+                "        with self.assertRaises(ValueError):\n"
+                "            charge(0)\n",
+                encoding="utf-8",
+            )
+            covered = run(root, "--check-refusals")
+            self.assertEqual(0, covered.returncode, covered.stderr)
+            covered_report = json.loads(covered.stdout)
+            self.assertEqual([], covered_report["unprotected_refusals"])
+
+    def test_non_python_repo_reports_native_mutation_tool_hints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            (root / "src").mkdir(parents=True)
+            (root / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+            (root / "src" / "app.ts").write_text("export const x = 1;\n", encoding="utf-8")
+            done = run(root)
+        self.assertEqual(0, done.returncode, done.stderr)
+        report = json.loads(done.stdout)
+        joined = " ".join(report["native_tool_hints"])
+        self.assertIn("cargo-mutants", joined)
+        self.assertIn("Stryker", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

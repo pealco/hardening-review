@@ -11,12 +11,13 @@ says. This is "extreme mutation" (Niedermayr et al. 2016; Vera-Perez et al. 2018
 reduced to the standard library.
 
 Usage:
-  check_test_strength.py REPO [--tests CMD] [--include GLOB ...] [--max-functions N] [--format json]
+  check_test_strength.py REPO [--tests CMD] [--include GLOB ...] [--check-refusals] [--max-functions N] [--format json]
 
 Defaults: tests run with `python3 -m unittest discover -s tests` inside a temporary copy of REPO;
 functions come from every *.py outside tests, migrations and generated files, except trivial
-ones (a body of one `return`, `pass`, or a dunder). Exit code 1 if any function is unprotected,
-2 if the suite does not pass unmutated (then nothing can be concluded).
+ones (a body of one `return`, `pass`, or a dunder). With `--check-refusals`, also replaces all
+`raise` statements in each target file with `pass` and checks that the suite fails. Exit code 1
+if any function (or refusal, when checked) is unprotected, 2 if the suite does not pass unmutated.
 """
 
 from __future__ import annotations
@@ -36,7 +37,12 @@ SKIP_DIRS = {
     ".git", "__pycache__", "tests", "test", "migrations", "node_modules", ".venv", "venv", "build", "dist",
 }  # fmt: skip
 DEFAULT_TESTS = "python3 -m unittest discover -s tests"
-STUBS = ("None", "True")
+STUBS = ("None", "True", "False")
+NATIVE_MUTATION_TOOLS = {
+    "JavaScript/TypeScript": ({".js", ".jsx", ".ts", ".tsx"}, "Stryker (`npx stryker run`)"),
+    "Rust": ({".rs"}, "cargo-mutants (`cargo mutants`)"),
+    "Go": ({".go"}, "gremlins (`gremlins unleash`)"),
+}
 
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -90,6 +96,41 @@ def stubbed(source: str, fn: FunctionNode, value: str) -> str:
     )
 
 
+def strip_raises(source: str) -> tuple[str, int]:
+    """Replace every `raise` statement in `source` with `pass`; return (new_source, count)."""
+    tree = ast.parse(source)
+    raises = sorted(
+        (n for n in ast.walk(tree) if isinstance(n, ast.Raise)),
+        key=lambda n: n.lineno,
+        reverse=True,
+    )
+    if not raises:
+        return source, 0
+    lines = source.splitlines(keepends=True)
+    for node in raises:
+        start = node.lineno - 1
+        end = node.end_lineno or node.lineno
+        indent = " " * node.col_offset
+        lines[start:end] = [f"{indent}pass  # raise stripped by check_test_strength\n"]
+    return "".join(lines), len(raises)
+
+
+def detect_non_python_tools(repo: Path) -> list[str]:
+    found_suffixes: set[str] = set()
+    for path in repo.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(repo)
+        if any(part in SKIP_DIRS for part in rel.parts):
+            continue
+        found_suffixes.add(path.suffix.lower())
+    hints: list[str] = []
+    for lang, (suffixes, tool) in NATIVE_MUTATION_TOOLS.items():
+        if found_suffixes & suffixes:
+            hints.append(f"{lang}: {tool}")
+    return hints
+
+
 def run_tests(repo: Path, command: str) -> bool:
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     done = subprocess.run(
@@ -135,6 +176,11 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="only files matching this glob (repeatable)",
     )
+    ap.add_argument(
+        "--check-refusals",
+        action="store_true",
+        help="also strip all raise statements per file and check that the suite fails",
+    )
     ap.add_argument("--max-functions", type=int, default=200)
     ap.add_argument("--format", choices=["text", "json"], default="text")
     args = ap.parse_args(argv)
@@ -148,6 +194,28 @@ def main(argv: list[str] | None = None) -> int:
                 ".git", "__pycache__", ".venv", "venv", "node_modules"
             ),
         )
+        target_files = targets(repo, args.include)
+        native_tool_hints = detect_non_python_tools(repo) if not target_files else []
+        if not target_files:
+            if args.format == "json":
+                payload: dict[str, object] = {
+                    "checked": [],
+                    "unprotected": [],
+                    "native_tool_hints": native_tool_hints,
+                }
+                if args.check_refusals:
+                    payload["refusals_checked"] = []
+                    payload["unprotected_refusals"] = []
+                print(json.dumps(payload, indent=2))
+            else:
+                if native_tool_hints:
+                    print(
+                        "No Python targets found. Use native mutation tools for this repo: "
+                        + "; ".join(native_tool_hints)
+                    )
+                else:
+                    print("0/0 functions checked (no Python targets found)")
+            return 0
         if not run_tests(repo, args.tests):
             print(
                 "error: the test suite does not pass unmutated; nothing can be concluded",
@@ -155,7 +223,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 2
         results: list[dict] = []
-        for rel in targets(repo, args.include):
+        refusal_results: list[dict] = []
+        for rel in target_files:
             original = (repo / rel).read_text(encoding="utf-8")
             try:
                 fns = functions(rel, original)
@@ -178,10 +247,30 @@ def main(argv: list[str] | None = None) -> int:
                         break
                 results.append({"file": str(rel), "function": fn.name, "line": fn.lineno,
                                 "unprotected": survived is not None, "stub": survived})  # fmt: skip
+            if args.check_refusals:
+                stripped, raise_count = strip_raises(original)
+                if raise_count > 0:
+                    (repo / rel).write_text(stripped, encoding="utf-8")
+                    try:
+                        still_passes = run_tests(repo, args.tests)
+                    finally:
+                        (repo / rel).write_text(original, encoding="utf-8")
+                    refusal_results.append(
+                        {
+                            "file": str(rel),
+                            "raises": raise_count,
+                            "unprotected": still_passes,
+                        }
+                    )
 
     unprotected = [r for r in results if r["unprotected"]]
+    unprotected_refusals = [r for r in refusal_results if r["unprotected"]]
     if args.format == "json":
-        print(json.dumps({"checked": results, "unprotected": unprotected}, indent=2))
+        payload = {"checked": results, "unprotected": unprotected}
+        if args.check_refusals:
+            payload["refusals_checked"] = refusal_results
+            payload["unprotected_refusals"] = unprotected_refusals
+        print(json.dumps(payload, indent=2))
     else:
         for r in unprotected:
             print(
@@ -190,7 +279,15 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{len(results) - len(unprotected)}/{len(results)} functions have a test that depends on their logic"
         )
-    return 1 if unprotected else 0
+        if args.check_refusals:
+            for r in unprotected_refusals:
+                print(
+                    f"UNPROTECTED REFUSALS {r['file']}: the suite passes with all {r['raises']} raise statement(s) replaced by pass"
+                )
+            print(
+                f"{len(refusal_results) - len(unprotected_refusals)}/{len(refusal_results)} files with raise statements have refusal tests"
+            )
+    return 1 if (unprotected or unprotected_refusals) else 0
 
 
 if __name__ == "__main__":
