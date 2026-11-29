@@ -55,9 +55,10 @@ Use this template:
 | Trigger and entrypoint | Request route, job trigger, CLI command, deploy event, queue consumer, webhook, scheduled task. |
 | State/data mutation | Database writes, migrations, files, caches, external side effects, billing or notification actions. |
 | Dependencies | Services, queues, vendors, regions, models, secrets, CLIs, libraries, feature flags, deploy tools. |
-| Failure handling | Timeouts, retries, budgets, idempotency, compensation, circuit breakers, dead letters, partial-write handling. |
+| Failure handling | Timeouts, deadline propagation, retry budgets with jitter, adaptive load shedding, idempotency, compensation, circuit breakers, dead letters, partial-write handling. |
+| Control-loop hazards (STPA) | Unsafe control actions where components work as specified yet interact badly: missing, mistimed, conflicting, or stale-state commands across controllers, queues, deploys, or operators. |
 | Actor error | What a developer, operator, or coding agent can get wrong at this step, the strongest control that stops it (C0-C5), and whether a challenge test or drill proves that control. |
-| Feedback | Metrics, logs, traces, alerts, SLOs, tests, dashboards, runbooks, incident links. |
+| Feedback | High-cardinality wide events, OpenTelemetry traces, burn-rate SLO alerts, tests, dashboards, runbooks, incident links. |
 | Reversal or degradation | Rollback, dry-run, restore, replay, kill switch, feature flag, graceful degradation, manual repair path. |
 | Ownership | Who receives the alert, approves rollback, maintains the runbook, and pays the cost of fragility. |
 
@@ -212,46 +213,47 @@ Before recommending an abstraction, test it:
 
 ### Data And Migrations
 
-Prioritize irreversible writes, destructive migrations, backfills, data repair scripts, and schema changes crossing deploy boundaries. Strong moves include expand-contract migrations, dry-run counts, idempotent backfills, checkpoints, restore drills, and data invariants that fail before damage spreads.
+Prioritize irreversible writes, destructive migrations, backfills, data repair scripts, dual-write split-brain, and schema changes crossing deploy boundaries. Strong moves include versioned expand-and-contract migrations (such as `pgroll` or online schema migration tools so old and new code run simultaneously), transactional outboxes to keep database writes and event emission atomic, dry-run counts, idempotent backfills and consumers, checkpoints, tested PITR restore drills (verified RPO and RTO), and data invariants that fail before damage spreads.
 
 Data-ruin checks are especially important:
 
 - Can the operation run in dry-run mode with counts and sample rows?
 - Is it idempotent if interrupted and resumed?
 - Are checkpoints, batch limits, and rollback or repair instructions present?
+- Are database writes and message emissions atomic (transactional outbox) rather than split-brain dual writes?
 - Is there an audit trail for who changed what and why?
 - Has restore or replay been tested recently enough to trust?
 
 ### Release And Deployment
 
-Review whether the system can absorb bad releases without broad impact. Look for staged rollout, canary checks, rollback instructions, feature flags, deployment locks, workflow concurrency, artifact pinning, and observability tied to deploy events. A rollback button without verification is only partial resilience.
+Review whether the system can absorb bad releases without broad impact. Look for progressive delivery (automated canary analysis tied to SLOs, deployment rings, cell-based rollout), feature flags with explicit lifecycle cleanup (via negativa for stale flags), vendor-neutral flag boundaries (such as OpenFeature), verified rollback drills, deployment locks, workflow concurrency, immutable artifact pinning (commit SHAs, container digests, SLSA provenance), and observability tied to deploy events. A rollback button without verification is only partial resilience.
 
 ### Dependencies And Vendors
 
-Map what happens when a dependency is slow, unavailable, expensive, inconsistent, compromised, or behaviorally changed. Strong moves include timeouts, budgets, circuit breakers, cached degradation, provider adapters where justified, contract tests, and explicit vendor-exit notes for high-uncertainty bets.
+Map what happens when a dependency is slow, unavailable, expensive, inconsistent, compromised, or behaviorally changed. Strong moves include end-to-end deadline and cancellation propagation, client-side retry budgets with exponential backoff and full jitter (to prevent retry storms and metastable failures), adaptive concurrency limits and load shedding, circuit breakers, cached degradation, provider adapters where justified, contract tests, and explicit vendor-exit notes for high-uncertainty bets.
 
 ### Observability And Incident Learning
 
-Check whether failures become durable knowledge. Useful evidence includes SLOs, error budgets, dashboards tied to critical flows, alerts with owners, runbooks, incident reviews, and regression tests from prior incidents. Logging alone is not a feedback loop unless someone acts on it.
+Check whether failures become durable knowledge. Useful evidence includes high-cardinality wide events (canonical log lines carrying tenant, cell, shard, retry, and dependency context) over OpenTelemetry, multi-window multi-burn-rate SLO alerts, dashboards tied to critical flows, alerts with owners, runbooks, systemic incident reviews (CAST/STPA rather than human-blame root causes), near-miss capture, and regression tests or evals from prior incidents. Unstructured logging alone is not a feedback loop unless someone can query and act on it.
 
 Incident-learning checks:
 
-- Does a prior incident produce a test, monitor, runbook update, safer default, or ownership change?
-- Can an alert recipient identify the affected flow, rollback path, and validation step?
+- Does a prior incident or near-miss produce a test, eval case, monitor, runbook update, safer default, or ownership change?
+- Can an alert recipient slice high-cardinality telemetry to identify the affected tenant, cell, rollback path, and validation step?
 - Are repeated incidents getting cheaper to detect, contain, and fix?
 - Are post-incident actions tracked near the code, deployment, or operational artifact they affect?
 
 ### Testing And Safe Stress
 
-Look beyond happy-path unit tests. Valuable stressors include property tests, mutation tests, load tests, fault injection, dependency failure tests, replay tests, migration dry-runs, restore drills, and game days. The key is bounded downside plus learning. Rate the existing tests with the scale in Tests As Controls before counting them as protection.
+Look beyond happy-path unit tests. Valuable stressors include deterministic simulation testing (DST, replacing clocks, network, and randomness with seeded virtual equivalents so faults are reproducible and invariant checks run continuously), property-based testing, fuzzing, mutation tests, load tests, continuous verification and fault injection in CI, dependency failure tests, replay tests, migration dry-runs, restore drills, and game days. The key is bounded downside plus learning. Rate the existing tests with the scale in Tests As Controls before counting them as protection.
 
 ### Security And Abuse Resistance
 
-Treat security controls as part of this review when they reduce blast radius or generate learning. Look for least privilege, credential rotation, auditability, dependency pinning, policy checks, input validation, rate limiting, and abuse telemetry. Avoid presenting scanner hints as proof of vulnerability.
+Treat security controls as part of this review when they reduce blast radius or generate learning. Look for least privilege, credential rotation, auditability, immutable dependency and action pinning, policy checks, input validation, rate limiting, and abuse telemetry. Avoid presenting scanner hints as proof of vulnerability.
 
 ### Web And API Services
 
-Trace at least one critical request from route to state mutation and response. Look for timeout budgets, cancellation propagation, backpressure, idempotency keys, authz boundaries, rate limits, degraded responses, structured telemetry, and deploy or feature-flag controls around user-visible changes.
+Trace at least one critical request from route to state mutation and response. Look for timeout budgets, deadline and cancellation propagation, adaptive concurrency limits and load shedding, backpressure, idempotency keys, cell or shuffle-sharded isolation for multi-tenant workloads, authz boundaries, degraded responses, wide-event telemetry, and deploy or feature-flag controls around user-visible changes.
 
 ### Data Pipelines
 
@@ -267,11 +269,18 @@ Treat everyone who edits or operates the code as an actor who will make mistakes
 
 ### Infrastructure And IaC
 
-Review state backends, plan/apply separation, policy checks, secret handling, resource deletion protection, pinned providers/actions/images, concurrency controls, drift detection, and rollback or rebuild paths.
+Review state backends, plan/apply separation, policy checks, secret handling, resource deletion protection, pinned providers/actions/images (digest or commit SHA, not `:latest`), concurrency controls, cell or blast-radius boundaries, drift detection, and rollback or rebuild paths.
 
 ### LLM And Agent Systems
 
-Review prompt and tool boundaries, untrusted input handling, tool permission scope, evals, refusal and escalation paths, traceability, replayability, cost/rate limits, model/provider fallback, and incident learning from bad agent actions.
+Apply the barbell strategy: wrap stochastic model calls in deterministic guardrails. Use the OWASP Top 10 for Agentic Applications (goal hijack, tool misuse, privilege abuse, supply-chain risk, unexpected code execution, memory/context poisoning, insecure inter-agent communication, cascading failures, human-agent trust exploitation, rogue agents) as a failure-mode checklist.
+
+Inspect these controls:
+
+- Budgets and bounds: explicit token, step, latency, and spend limits on every model call and agent loop.
+- Tool and data boundaries: least-privilege tool permissions, untrusted input isolation, sandboxed execution, and human-in-the-loop approval with synthesized impact summaries for irreversible tool calls.
+- Closed-loop learning: trajectory and state evaluations (code-based deterministic assertions plus model judges) where production failures, near-misses, and tool-abuse traces become offline regression evals in CI.
+- Provider and model optionality: pinned model versions, fallback routing, and eval-gated upgrades so silent model drift does not break production.
 
 ### Libraries And Packages
 

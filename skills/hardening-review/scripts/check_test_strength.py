@@ -25,6 +25,7 @@ import argparse
 import ast
 import fnmatch
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -90,10 +91,12 @@ def stubbed(source: str, fn: FunctionNode, value: str) -> str:
 
 
 def run_tests(repo: Path, command: str) -> bool:
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     done = subprocess.run(
         command,
         shell=True,
         cwd=repo,
+        env=env,
         capture_output=True,
         text=True,
         check=False,

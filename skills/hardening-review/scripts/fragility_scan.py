@@ -168,7 +168,8 @@ FLOW_ENTRYPOINT_RE = re.compile(
     re.IGNORECASE,
 )
 FLOW_DEPENDENCY_RE = re.compile(
-    r"\b(requests|httpx|fetch|axios|grpc|subprocess|exec|spawn|boto3|redis|kafka|rabbitmq|queue|stripe|payment|provider)\b|"
+    r"\b(requests|httpx|fetch|axios|grpc|subprocess|exec|spawn|boto3|redis|kafka|rabbitmq|queue|stripe|payment|provider|"
+    r"openai|anthropic|genai|gemini|bedrock|vertexai|litellm|langchain|mcp)\b|"
     r"\bhttp\.(?:Get|Head|Post|PostForm)\s*\(|"
     r"\bclient\.(?:get|post|send|call)\s*\(|"
     r"https?://",
@@ -207,6 +208,12 @@ DATA_CHECKPOINT_RE = re.compile(
     re.IGNORECASE,
 )
 RETRY_RE = re.compile(r"\b(retry|retries|retried|retrying)\b", re.IGNORECASE)
+LLM_CALL_RE = re.compile(
+    r"\.(?:chat\.completions\.create|responses\.create|messages\.create|generate_content)\s*\(|\b(?:generateText|streamText|generateObject)\s*\(",
+)
+LLM_BOUND_RE = re.compile(
+    r"\b(max_tokens|max_output_tokens|max_completion_tokens|maxTokens|maxOutputTokens|max_steps|maxSteps|timeout|AbortSignal|signal|budget)\b",
+)
 RETRY_BOUND_RE = re.compile(
     r"\b(backoff|jitter|budget|deadline|max[-_ ]?retries|max[-_ ]?attempts|retry[-_ ]?budget|exponential|sleep|delay|timeout)\b",
     re.IGNORECASE,
@@ -599,6 +606,16 @@ PATTERNS = [
         scanner_value="Surfaces Kubernetes image reproducibility risk; confirm deployment tooling and registry policy.",
     ),
     Pattern(
+        "dockerfile-latest-base",
+        "Prediction and timing dependence",
+        "optionality / reversibility",
+        r"^\s*FROM\s+[^\s#]+:latest(?:\s|$)",
+        "Mutable latest base images make container builds non-reproducible and complicate rollbacks.",
+        languages=("dockerfile",),
+        linter_overlaps=("hadolint:DL3007",),
+        scanner_value="Extends mutable-artifact reversibility checks to Dockerfiles alongside Kubernetes manifests.",
+    ),
+    Pattern(
         "github-actions-unpinned-action",
         "Prediction and timing dependence",
         "optionality / reversibility",
@@ -690,25 +707,27 @@ PATTERNS = [
 
 
 PRESENCE_TERMS = {
-    "rollback": re.compile(r"\b(rollback|roll back|revert)\b", re.IGNORECASE),
+    "rollback": re.compile(r"\b(rollback|roll back|revert|pgroll)\b", re.IGNORECASE),
     "dry-run": re.compile(r"\b(dry[-_ ]?run|preview mode)\b", re.IGNORECASE),
     "feature-flags": re.compile(
-        r"\b(feature[-_ ]?flag|flipper|launchdarkly|split\.io|kill switch)\b",
+        r"\b(feature[-_ ]?flag|flipper|launchdarkly|openfeature|unleash|statsig|flagd|split\.io|kill switch)\b",
         re.IGNORECASE,
     ),
     "canary": re.compile(
-        r"\b(canary|progressive rollout|staged rollout)\b", re.IGNORECASE
+        r"\b(canary|progressive rollout|staged rollout|argo rollout|flagger|deployment ring|cell-based|shuffle shard)\b",
+        re.IGNORECASE,
     ),
     "chaos": re.compile(
-        r"\b(chaos|fault injection|failure injection|game day|toxiproxy|gremlin)\b",
+        r"\b(chaos|fault injection|failure injection|game day|toxiproxy|gremlin|deterministic simulation|antithesis|turmoil|madsim|litmus)\b",
         re.IGNORECASE,
     ),
     "observability": re.compile(
-        r"\b(opentelemetry|prometheus|metrics|tracing|trace_id|span_id|slo|error budget)\b",
+        r"\b(opentelemetry|otel|prometheus|metrics|tracing|trace_id|span_id|wide event|canonical log|slo|error budget|burn[-_ ]?rate)\b",
         re.IGNORECASE,
     ),
     "incident-learning": re.compile(
-        r"\b(postmortem|post-mortem|incident review|runbook|playbook)\b", re.IGNORECASE
+        r"\b(postmortem|post-mortem|incident review|runbook|playbook|stpa|blameless|near-miss|golden eval)\b",
+        re.IGNORECASE,
     ),
 }
 
@@ -1022,6 +1041,17 @@ CUSTOM_RULES = (
         (),
         exposure_dimensions_for("Silent failure and lost learning"),
         "Surfaces workload feedback-loop gaps; confirm whether probes are injected or managed elsewhere.",
+    ),
+    RuleInfo(
+        "llm-call-without-bounds",
+        "Cascade and ruin risk",
+        "bounded downside",
+        "LLM or agent calls without explicit token, step, timeout, or spend bounds can cause runaway cost, latency, or cascading loops.",
+        ("code",),
+        ("python", "javascript", "typescript"),
+        (),
+        ("blast_radius", "dependency_concentration", "ruin_potential"),
+        "Surfaces unbounded AI/LLM invocation leads for cost, latency, and agentic-cascade review.",
     ),
     RuleInfo(
         "python-http-without-timeout",
@@ -1396,6 +1426,25 @@ def custom_file_findings(
             line_number,
             snippet,
         )
+
+    if language in {"python", "javascript", "typescript"}:
+        llm_match = first_matching_line(text, LLM_CALL_RE.pattern)
+        if llm_match and not LLM_BOUND_RE.search(text):
+            line_number, snippet = llm_match
+            add(
+                "llm-call-without-bounds",
+                "Cascade and ruin risk",
+                "bounded downside",
+                "LLM or agent calls without explicit token, step, timeout, or spend bounds can cause runaway cost, latency, or cascading loops.",
+                "Surfaces unbounded AI/LLM invocation leads for cost, latency, and agentic-cascade review.",
+                line_number,
+                snippet,
+                exposure_dimensions=(
+                    "blast_radius",
+                    "dependency_concentration",
+                    "ruin_potential",
+                ),
+            )
 
     workload_match = first_matching_line(
         text, r"^\s*kind\s*:\s*(Deployment|StatefulSet|DaemonSet)\s*$"

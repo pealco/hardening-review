@@ -46,8 +46,10 @@ Avoid treating more redundancy as a gain by itself. Redundancy without feedback 
 
 ## Practical Analogues
 
-- AWS Well-Architected chaos engineering guidance: run controlled fault experiments, preserve rollback mechanisms, capture results, and turn successful experiments into regression checks.
-- Google SRE error budgets: a shared, measurable budget for unreliability that balances release velocity and reliability investment.
+- AWS Cell-Based Architecture, Shuffle Sharding, and Well-Architected chaos engineering guidance: cap blast radius mathematically ($1/N$ cells and randomized overlapping shards), run controlled fault experiments, preserve rollback mechanisms, and turn successful experiments into regression checks.
+- Deterministic Simulation Testing (FoundationDB, TigerBeetle, Antithesis, Rust `turmoil` and `madsim`): replace clocks, network, and randomness with seeded virtual equivalents so months of fault injection and invariant checks run reproducibly in minutes of CI time.
+- Google SRE error budgets and STPA/CAST reviews: a shared, measurable budget for unreliability paired with control-loop hazard analysis across interacting components.
+- OWASP Top 10 for Agentic Applications (ASI01-ASI10) and closed-loop trajectory evals: wrap stochastic model calls in deterministic guardrails and turn production failures into regression evals.
 - Factory red rabbits: known-bad parts fed through a line to prove the inspection devices still catch them. The review's challenge tests and seeded-fault checks are the software form.
 
 ## Fragility Smells
@@ -80,5 +82,9 @@ Name what each change buys: a stopped mistake, a smaller blast radius, a cheaper
 - Leveson, *Engineering a Safer World*, 2011; Hollnagel, *Safety-I and Safety-II*, 2014.
 - Avižienis, Laprie, Randell and Landwehr, "Basic Concepts and Taxonomy of Dependable and Secure Computing", 2004.
 - Taleb, *Antifragile*, 2012; Taleb, "Antifragility: a definition", *Nature* 494, 2013 (https://www.nature.com/articles/494430e); Taleb and Douady, "Mathematical definition, mapping, and detection of (anti)fragility", 2012 (https://ideas.repec.org/p/arx/papers/1208.1189.html).
+- AWS Well-Architected, cell-based architecture: https://docs.aws.amazon.com/wellarchitected/latest/reducing-scope-of-impact-with-cell-based-architecture/reducing-scope-of-impact-with-cell-based-architecture.html
+- AWS Builders' Library, shuffle sharding: https://aws.amazon.com/builders-library/workload-isolation-using-shuffle-sharding/
 - AWS Well-Architected, failure injection: https://docs.aws.amazon.com/wellarchitected/2023-04-10/framework/rel_testing_resiliency_failure_injection_resiliency.html
+- Antithesis, Deterministic Simulation Testing: https://antithesis.com/resources/deterministic_simulation_testing/
+- OWASP GenAI Security Project (Agentic Top 10): https://genai.owasp.org/
 - Google SRE, embracing risk: https://sre.google/sre-book/embracing-risk/

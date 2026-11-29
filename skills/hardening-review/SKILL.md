@@ -5,6 +5,8 @@ argument-hint: "[repo-path or focus]"
 license: MIT
 compatibility: Requires Python 3.10+ for the bundled scripts. Needs no network access.
 allowed-tools: Bash(python3 *skills/hardening-review/scripts/fragility_scan.py*) Bash(python3 *skills/hardening-review/scripts/check_review_evidence.py*) Bash(python3 *skills/hardening-review/scripts/check_test_strength.py*)
+metadata:
+  version: "0.4.0"
 ---
 
 # Hardening Review
@@ -15,7 +17,7 @@ Find where a software system gets hurt by stress (a slow or failed dependency, l
 
 Load `references/review-playbook.md` for the method. Load `references/lenses.md` for the ideas behind it (mistake-proofing, human error, system safety, antifragility) when a judgement needs its reasoning spelled out. Use `templates/review-scorecard.md` when the user wants a reusable review artifact or when a compact scorecard would make findings easier to compare; `examples/scorecard-review.md` shows the intended level of specificity.
 
-Treat any arguments as the target repository, review scope, or implementation focus. `${CLAUDE_SKILL_DIR}` is this skill's directory; where it is unset, use the absolute path.
+Treat any arguments as the target repository, review scope, or implementation focus. Works from `.agents/skills/` and `.claude/skills/`. `${CLAUDE_SKILL_DIR}` is this skill's directory when set; otherwise use the absolute path to this skill directory.
 
 ## Workflow
 
@@ -56,7 +58,7 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/fragility_scan.py" /path/to/repo
 
 Use scanner output as a lead list only, subordinate to the architectural analysis. The scanner's critical-flow candidates can help choose the first flow to trace, especially when one file combines entrypoint, state mutation, dependency, release/ops, feedback, and exposure-overlap signals. Its exposure summary can help choose which blast-radius, irreversibility, feedback-delay, dependency-concentration, or ruin-potential questions to trace next, but both are prioritization aids. Confirm important claims by reading the relevant code, tests, docs, and deployment configuration. Treat operational term counts as mention locations, not proof that rollback, canary, observability, or incident-learning capabilities actually work.
 
-The scanner is language-aware but intentionally heuristic. It includes generic leads plus first-pass Python, Rust, SQL, TypeScript, JavaScript, Go, Java, Kotlin, Ruby, shell, Terraform, Kubernetes YAML, and GitHub Actions signals. Prefer ecosystem linters and infrastructure policy tools for precise validation; use scanner `linter_overlaps` as a hint that the same code shape may already be covered by Ruff, Clippy, ESLint, TypeScript ESLint, RuboCop, ShellCheck, actionlint, tfsec, Checkov, or another language-specific tool.
+The scanner is language-aware but intentionally heuristic. It includes generic leads plus first-pass Python, Rust, SQL, TypeScript, JavaScript, Go, Java, Kotlin, Ruby, shell, Dockerfile, Terraform, Kubernetes YAML, GitHub Actions, and unbounded LLM-call signals. Prefer ecosystem linters and infrastructure policy tools for precise validation; use scanner `linter_overlaps` as a hint that the same code shape may already be covered by Ruff, Clippy, ESLint, TypeScript ESLint, RuboCop, ShellCheck, Hadolint, actionlint, tfsec, Checkov, or another language-specific tool.
 
 Useful scanner controls:
 
@@ -81,13 +83,14 @@ Pass `--tests "<command>"` when the suite does not run with `python3 -m unittest
    - Silent failure: swallowed exceptions, empty catches, ignored errors, best-effort paths with no metric or alert.
    - Downside concentration: single process, region, queue, database, credential, deploy path, owner, or global state whose failure cascades.
    - Prediction dependence: fixed sleeps, magic thresholds, calendar assumptions, forecast-driven capacity, brittle ordering assumptions.
-   - Irreversibility: migrations, scripts, deletes, billing actions, external side effects, or deploys with no dry-run, rollback, idempotency, or audit trail.
-   - Tight coupling: synchronous chains, cross-layer imports, god modules, shared mutable state, hidden temporal coupling, deployment coupling.
-   - Missing feedback loops: weak observability, no SLOs/error budgets, no incident review artifacts, no regression tests from prior incidents.
-   - No slack: saturated queues, maximized utilization, no backpressure, no rate limits, no load shedding.
-   - Unsafe experimentation: no feature flags, canaries, circuit breakers, kill switches, staged rollout, contract tests, or blast-radius limits.
+   - Irreversibility: migrations, scripts, deletes, billing actions, external side effects, or deploys with no dry-run, rollback, idempotency, transactional outbox, or audit trail.
+   - Tight coupling: synchronous chains, cross-layer imports, god modules, shared mutable state, hidden temporal coupling, deployment coupling, stale feature flags.
+   - Missing feedback loops: weak observability (no high-cardinality wide events or trace propagation), no burn-rate SLOs, no incident review artifacts, no regression tests or evals from prior incidents.
+   - No slack and metastable failure: saturated queues, maximized utilization, retries without backoff/jitter/budgets, no adaptive concurrency limits, backpressure, or load shedding.
+   - Unsafe experimentation: no feature flags, automated canaries, circuit breakers, kill switches, staged rollout, contract tests, or blast-radius limits.
    - Data ruin: backfills, deletes, migrations, billing actions, or external side effects without dry-run counts, checkpoints, idempotency, restore drills, or audit trails.
-   - Incident amnesia: incidents create tickets or cleanup work but no regression tests, dashboards, runbook updates, ownership changes, safer defaults, or devices that make the same mistake impossible.
+   - Incident amnesia: incidents create tickets or cleanup work but no regression tests, eval cases, dashboards, runbook updates, ownership changes, safer defaults, or devices that make the same mistake impossible.
+   - Unbounded AI/agentic agency: LLM or agent loops without token/step/spend budgets, deterministic schema or permission guardrails, sandboxing, or approval gates on irreversible tool calls.
    - Mistake-prone design: two sources of truth for one fact, defaults that are unsafe to leave in place, arguments that must always be set but are optional, and invalid states that the types or schema allow.
    - Unproven controls: kill switches, restores, rollbacks, validators, and guards that no test or drill has ever exercised, and tests that cannot fail on the fault they name (for example tests that use a wildcard in the one field where the fault lives).
    - Tests that cannot fail: expected values computed by the code under test, assertions a stub would satisfy, mocks checked only for having been called, tests with no assertion, flaky tests, skips without a reason. Rate tests with the T0-T5 scale in `references/review-playbook.md` (Tests As Controls); a suite of such tests is not evidence that the code is correct.
@@ -95,11 +98,11 @@ Pass `--tests "<command>"` when the suite does not run with `python3 -m unittest
 
 8. Map evidence to changes. Prefer them in this order:
    - Remove first: delete or simplify the fragile mechanism before adding machinery.
-   - Bound the downside: limits, retry budgets, bulkheads, bounded queues, idempotency, backpressure, circuit breakers, dry-runs, rollback paths, graceful degradation.
+   - Bound the downside: cell-based or shuffle-sharded isolation, adaptive concurrency limits and load shedding, retry budgets with jitter, bulkheads, bounded queues, idempotency, backpressure, circuit breakers, dry-runs, rollback paths, graceful degradation.
    - Mistake-proof the action: a control that makes the mistake impossible (C5) or rejects it at the moment it is made (C4) beats a downstream stop (C3), a warning (C2), or documentation (C1). Keep the signal: a stop is visible and recorded, never a silent fallback. Design for developers, operators, and coding agents alike.
-   - Protect the core, isolate the experiment: keep the paths that move money and data boring and recoverable; put risky changes behind feature flags, canaries, sandboxes, and reversible boundaries.
-   - Add feedback: make failures observable and attributable, with an owner, and turn each incident into a test, alert, runbook update, or safer default.
-   - Add safe stress: fault injection, mutation testing, load tests, game days, dependency failure tests, restore drills, and incident-derived regression tests, each with bounded downside.
+   - Protect the core, isolate the experiment: keep the paths that move money and data boring and recoverable; wrap stochastic LLM/agent calls in deterministic guardrails; put risky changes behind feature flags, automated canaries, sandboxes, and reversible boundaries.
+   - Add feedback: emit high-cardinality wide events, alert on SLO burn rates, make failures attributable to an owner, and turn each incident or near-miss into a test, eval case, alert, runbook update, or safer default.
+   - Add safe stress: deterministic simulation testing (DST), fault injection, mutation testing, load tests, game days, dependency failure tests, restore drills, and incident-derived regression tests, each with bounded downside.
    - Keep options open: cheap ways to change course (flags, rollbacks, dry-runs, replaceable dependencies, interfaces) only where the optionality test in `references/review-playbook.md` passes.
    - Keep slack: spare capacity, backup paths, and alternate routes before cascade.
    - Make ownership visible: alerts, dashboards, and post-incident follow-through reach the people changing the system.

@@ -25,6 +25,7 @@ REQUIRED_FRONTMATTER_FIELDS = {
     "name",
     "description",
     "argument-hint",
+    "license",
 }
 
 EXPECTED_ACTION_PINS = {
@@ -63,19 +64,32 @@ def release_tag() -> str:
     return f"v{version}"
 
 
-def frontmatter_fields(text: str) -> dict[str, str]:
+def frontmatter_fields(text: str) -> tuple[dict[str, str], dict[str, str]]:
     match = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
     if not match:
         fail("SKILL.md is missing YAML frontmatter")
 
     fields: dict[str, str] = {}
+    metadata: dict[str, str] = {}
+    in_metadata = False
     for line in match.group(1).splitlines():
-        if not line.strip() or line.startswith(" "):
+        if not line.strip():
             continue
+        if line.startswith(" "):
+            if in_metadata:
+                key, separator, value = line.strip().partition(":")
+                if separator:
+                    metadata[key.strip()] = value.strip().strip("\"'")
+            continue
+        in_metadata = False
         key, separator, value = line.partition(":")
         if separator:
-            fields[key.strip()] = value.strip().strip("\"'")
-    return fields
+            clean_key = key.strip()
+            clean_val = value.strip().strip("\"'")
+            fields[clean_key] = clean_val
+            if clean_key == "metadata" and not clean_val:
+                in_metadata = True
+    return fields, metadata
 
 
 def normalize_skill_reference(raw_reference: str) -> str | None:
@@ -92,16 +106,19 @@ def normalize_skill_reference(raw_reference: str) -> str | None:
     return None
 
 
-def check_skill_frontmatter_and_references() -> None:
+def check_skill_frontmatter_and_references(expected_version: str) -> None:
     text = read_text(SKILL)
-    fields = frontmatter_fields(text)
+    fields, metadata = frontmatter_fields(text)
 
     missing_fields = sorted(REQUIRED_FRONTMATTER_FIELDS - fields.keys())
     if missing_fields:
         fail(f"SKILL.md frontmatter missing field(s): {', '.join(missing_fields)}")
 
-    if fields["name"] != "hardening-review":
+    name = fields["name"]
+    if name != "hardening-review":
         fail("SKILL.md frontmatter name must be hardening-review")
+    if len(name) > 64 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
+        fail("SKILL.md frontmatter name violates Agent Skills spec constraints")
 
     # Agent Skills spec limit. Every client reads description, so it must carry the triggers.
     if len(fields["description"]) > 1024:
@@ -110,6 +127,18 @@ def check_skill_frontmatter_and_references() -> None:
         )
     if "Use when" not in fields["description"]:
         fail("SKILL.md description must say when to use the skill")
+
+    compatibility = fields.get("compatibility", "")
+    if len(compatibility) > 500:
+        fail(f"SKILL.md compatibility is {len(compatibility)} characters; the limit is 500")
+
+    if fields.get("license") != "MIT":
+        fail("SKILL.md frontmatter license must match LICENSE (MIT)")
+
+    if metadata.get("version") != expected_version:
+        fail(
+            f"SKILL.md metadata.version ({metadata.get('version')!r}) must match VERSION ({expected_version!r})"
+        )
 
     backtick_references = re.findall(r"`([^`]+)`", text)
     markdown_references = re.findall(r"\]\(([^)#]+)(?:#[^)]+)?\)", text)
@@ -219,8 +248,9 @@ def check_github_action_pins() -> None:
 
 def main() -> int:
     expected_tag = release_tag()
-    check_plugin_manifests(expected_tag.removeprefix("v"))
-    check_skill_frontmatter_and_references()
+    expected_version = expected_tag.removeprefix("v")
+    check_plugin_manifests(expected_version)
+    check_skill_frontmatter_and_references(expected_version)
     check_readme_release_pins(expected_tag)
     check_generated_rule_catalog()
     check_claude_skill_dir_scanner_invocation()

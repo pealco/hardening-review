@@ -32,11 +32,12 @@ ABSENCE = re.compile(
     r"\b(missing|does not exist|doesn't exist|absent|not present|no such|not found|not in the repo(?:sitory)?|never)\b",
     re.IGNORECASE,
 )
-# A bare name like `requests.post` is code, not a path. Require a slash or a source extension.
+# A bare name like `requests.post` is code, not a path. Require a slash, a known extension, or an extensionless root filename.
 SOURCE_EXTENSIONS = {
     "py", "ts", "tsx", "js", "jsx", "go", "rs", "java", "kt", "rb", "sh", "sql",
     "tf", "yaml", "yml", "json", "toml", "md", "cfg", "ini", "txt",
 }  # fmt: skip
+ROOT_FILENAMES = {"Dockerfile", "Makefile", "Rakefile", "LICENSE", "VERSION"}
 
 
 def cites(review: str, any_line: bool = False) -> list[tuple[str, int | None, bool]]:
@@ -49,7 +50,11 @@ def cites(review: str, any_line: bool = False) -> list[tuple[str, int | None, bo
             if not match:
                 continue
             path = match["path"]
-            if "/" not in path and path.rsplit(".", 1)[-1] not in SOURCE_EXTENSIONS:
+            if (
+                "/" not in path
+                and path not in ROOT_FILENAMES
+                and path.rsplit(".", 1)[-1] not in SOURCE_EXTENSIONS
+            ):
                 continue
             if any_line and path.startswith(
                 "/"

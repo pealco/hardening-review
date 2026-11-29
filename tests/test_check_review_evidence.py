@@ -127,6 +127,17 @@ class ReviewEvidenceTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout)
         self.assertIn("1/1 evidence cites resolve", result.stdout)
 
+    def test_extensionless_root_filename_is_checked(self) -> None:
+        ok = check(
+            "- Evidence: `Dockerfile:1`", {"Dockerfile": "FROM python:3.12-slim\n"}
+        )
+        self.assertEqual(0, ok.returncode, ok.stdout)
+        bad = check(
+            "- Evidence: `Dockerfile:5`", {"Dockerfile": "FROM python:3.12-slim\n"}
+        )
+        self.assertEqual(1, bad.returncode)
+        self.assertIn("past the end", bad.stdout)
+
     def test_review_without_cites_fails(self) -> None:
         result = check("No findings.", {"app/a.py": "x\n"})
         self.assertEqual(1, result.returncode)

@@ -775,6 +775,39 @@ jobs:
         self.assertIn("app/routes/checkout.py", report)
         self.assertIn("Trace question:", report)
 
+    def test_dockerfile_latest_and_unbounded_llm_call_leads(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(root, "Dockerfile", "FROM python:latest\nRUN pip install app\n")
+            write_file(
+                root,
+                "app/agent.py",
+                """
+def answer(client, prompt):
+    return client.responses.create(model="gpt-5", input=prompt)
+""",
+            )
+            write_file(
+                root,
+                "app/bounded_agent.py",
+                """
+def answer(client, prompt):
+    return client.responses.create(
+        model="gpt-5",
+        input=prompt,
+        max_output_tokens=512,
+        timeout=15.0,
+    )
+""",
+            )
+
+            scan = run_scan(root)
+
+        by_path = {(item["path"], item["pattern_id"]) for item in scan["findings"]}
+        self.assertIn(("Dockerfile", "dockerfile-latest-base"), by_path)
+        self.assertIn(("app/agent.py", "llm-call-without-bounds"), by_path)
+        self.assertNotIn(("app/bounded_agent.py", "llm-call-without-bounds"), by_path)
+
 
 if __name__ == "__main__":
     unittest.main()

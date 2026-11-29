@@ -155,6 +155,20 @@ Invoke it explicitly:
 [$hardening-review] Review this repo for fragility risks.
 ```
 
+### Cross-Agent Standard (`.agents/skills`)
+
+Antigravity, Codex, Cursor, Gemini CLI, and other Agent Skills runtimes discover skills from `~/.agents/skills` (personal) and `.agents/skills` (project-local):
+
+```bash
+git clone --branch v0.4.0 https://github.com/pealco/hardening-review.git \
+  ~/src/hardening-review
+mkdir -p ~/.agents/skills
+ln -s ~/src/hardening-review/skills/hardening-review \
+  ~/.agents/skills/hardening-review
+```
+
+For a project-local install, add the repository as a submodule and link `skills/hardening-review` into `.agents/skills/hardening-review`.
+
 ### Other clients
 
 Copy or link `skills/hardening-review` wherever your client reads Agent Skills. The frontmatter uses one Claude Code-only key, `argument-hint`; clients that reject unknown keys (claude.ai skill uploads do) need it removed.

@@ -1,6 +1,6 @@
 # Fragility Scanner Rules
 
-54 rule(s). Empty language lists mean the rule can apply across supported text languages.
+56 rule(s). Empty language lists mean the rule can apply across supported text languages.
 
 ## bare-except
 
@@ -34,6 +34,17 @@
 - Linter overlaps: none
 - Why it matters: Destructive actions need dry-runs, rollback plans, backups, approvals, or idempotent recovery.
 - Scanner value: Review lead; confirm in context before treating it as a finding.
+
+## dockerfile-latest-base
+
+- Category: Prediction and timing dependence
+- Concept: optionality / reversibility
+- Source kinds: code, config
+- Languages: dockerfile
+- Exposure dimensions: feedback_delay, dependency_concentration
+- Linter overlaps: hadolint:DL3007
+- Why it matters: Mutable latest base images make container builds non-reproducible and complicate rollbacks.
+- Scanner value: Extends mutable-artifact reversibility checks to Dockerfiles alongside Kubernetes manifests.
 
 ## empty-catch
 
@@ -551,6 +562,17 @@
 - Linter overlaps: none
 - Why it matters: Kubernetes workloads without resource settings can let one workload consume shared cluster capacity.
 - Scanner value: Surfaces capacity-blast-radius leads; confirm defaults, LimitRanges, and platform policy in context.
+
+## llm-call-without-bounds
+
+- Category: Cascade and ruin risk
+- Concept: bounded downside
+- Source kinds: code
+- Languages: python, javascript, typescript
+- Exposure dimensions: blast_radius, dependency_concentration, ruin_potential
+- Linter overlaps: none
+- Why it matters: LLM or agent calls without explicit token, step, timeout, or spend bounds can cause runaway cost, latency, or cascading loops.
+- Scanner value: Surfaces unbounded AI/LLM invocation leads for cost, latency, and agentic-cascade review.
 
 ## python-http-without-timeout
 
